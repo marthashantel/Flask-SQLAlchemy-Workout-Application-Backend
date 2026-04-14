@@ -27,8 +27,8 @@ instance/
 server/instance/
 *.db
 
-# Migrations (optional — remove if you want to track migrations)
-# migrations/
+# Migrations
+migrations/
 
 # Environment variables
 .env

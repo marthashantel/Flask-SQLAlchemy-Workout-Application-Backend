@@ -1,0 +1,141 @@
+from flask import Flask, make_response, request, jsonify
+from flask_migrate import Migrate
+from marshmallow import ValidationError
+
+from models import db, Exercise, Workout, WorkoutExercise
+from schemas import (
+    exercise_schema, exercises_schema,
+    workout_schema, workouts_schema,
+    workout_exercise_schema,
+)
+
+app = Flask(__name__)
+app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///app.db"
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
+migrate = Migrate(app, db)
+db.init_app(app)
+
+
+@app.route("/workouts", methods=["GET"])
+def get_workouts():
+    workouts = Workout.query.all()
+    return make_response(workouts_schema.dump(workouts), 200)
+
+
+@app.route("/workouts/<int:id>", methods=["GET"])
+def get_workout(id):
+    workout = db.session.get(Workout, id)
+    if not workout:
+        return make_response({"error": "Workout not found"}, 404)
+    return make_response(workout_schema.dump(workout), 200)
+
+
+@app.route("/workouts", methods=["POST"])
+def create_workout():
+    data = request.get_json()
+    try:
+        validated = workout_schema.load(data)
+    except ValidationError as e:
+        return make_response({"errors": e.messages}, 422)
+
+    try:
+        workout = Workout(**validated)
+        db.session.add(workout)
+        db.session.commit()
+    except ValueError as e:
+        db.session.rollback()
+        return make_response({"error": str(e)}, 422)
+
+    return make_response(workout_schema.dump(workout), 201)
+
+
+@app.route("/workouts/<int:id>", methods=["DELETE"])
+def delete_workout(id):
+    workout = db.session.get(Workout, id)
+    if not workout:
+        return make_response({"error": "Workout not found"}, 404)
+    # cascade="all, delete-orphan" on relationship handles WorkoutExercises
+    db.session.delete(workout)
+    db.session.commit()
+    return make_response({}, 204)
+
+
+
+@app.route("/exercises", methods=["GET"])
+def get_exercises():
+    exercises = Exercise.query.all()
+    return make_response(exercises_schema.dump(exercises), 200)
+
+
+@app.route("/exercises/<int:id>", methods=["GET"])
+def get_exercise(id):
+    exercise = db.session.get(Exercise, id)
+    if not exercise:
+        return make_response({"error": "Exercise not found"}, 404)
+    return make_response(exercise_schema.dump(exercise), 200)
+
+
+@app.route("/exercises", methods=["POST"])
+def create_exercise():
+    data = request.get_json()
+    try:
+        validated = exercise_schema.load(data)
+    except ValidationError as e:
+        return make_response({"errors": e.messages}, 422)
+
+    try:
+        exercise = Exercise(**validated)
+        db.session.add(exercise)
+        db.session.commit()
+    except ValueError as e:
+        db.session.rollback()
+        return make_response({"error": str(e)}, 422)
+
+    return make_response(exercise_schema.dump(exercise), 201)
+
+
+@app.route("/exercises/<int:id>", methods=["DELETE"])
+def delete_exercise(id):
+    exercise = db.session.get(Exercise, id)
+    if not exercise:
+        return make_response({"error": "Exercise not found"}, 404)
+    # cascade="all, delete-orphan" on relationship handles WorkoutExercises
+    db.session.delete(exercise)
+    db.session.commit()
+    return make_response({}, 204)
+
+
+@app.route("/workouts/<int:workout_id>/exercises/<int:exercise_id>/workout_exercises", methods=["POST"])
+def add_exercise_to_workout(workout_id, exercise_id):
+    workout = db.session.get(Workout, workout_id)
+    if not workout:
+        return make_response({"error": "Workout not found"}, 404)
+
+    exercise = db.session.get(Exercise, exercise_id)
+    if not exercise:
+        return make_response({"error": "Exercise not found"}, 404)
+
+    data = request.get_json() or {}
+    try:
+        validated = workout_exercise_schema.load(data)
+    except ValidationError as e:
+        return make_response({"errors": e.messages}, 422)
+
+    try:
+        we = WorkoutExercise(workout_id=workout_id, exercise_id=exercise_id, **validated)
+        db.session.add(we)
+        db.session.commit()
+    except ValueError as e:
+        db.session.rollback()
+        return make_response({"error": str(e)}, 422)
+    except Exception as e:
+        db.session.rollback()
+    
+        return make_response({"error": "Exercise already added to this workout."}, 422)
+
+    return make_response(workout_exercise_schema.dump(we), 201)
+
+
+if __name__ == "__main__":
+    app.run(port=5555, debug=True)
